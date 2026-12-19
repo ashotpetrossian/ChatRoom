@@ -1,0 +1,93 @@
+name: ChatRoom CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  cpp-core-and-cli:
+    name: C++23 Build, GoogleTest & E2E (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configure CMake (Core + CLI + Tests)
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=OFF -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run GoogleTest via CTest
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Run Python Wire-Protocol & SQLite Restart E2E Suite
+        run: python scripts/e2e_simulate.py
+
+  cpp-gui-build:
+    name: C++23 Native GUI Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OpenGL & X11 dev headers (Ubuntu)
+        if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update &&
+          sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+
+      - name: Configure CMake with Native Dear ImGui + GLFW GUIs
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=ON -DBUILD_TESTING=OFF
+
+      - name: Build chat_server_gui & chat_client_gui
+        run: cmake --build build --config Release --target chat_server_gui chat_client_gui --parallel
+
+  cpp-sanitizers:
+    name: C++23 ASan + UBSan + LSan (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ASAN_OPTIONS: "detect_leaks=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Configure with ASan + UBSan
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=Debug
+          -DBUILD_GUI=OFF
+          -DBUILD_TESTING=ON
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build Sanitized Binaries & Tests
+        run: cmake --build build --target chat_server chat_client chat_tests --parallel
+
+      - name: Run Sanitized GoogleTests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Run Sanitized Python E2E Suite
+        run: python scripts/e2e_simulate.py

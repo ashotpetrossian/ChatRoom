@@ -1,88 +1,107 @@
-# ChatRoom
-Project Overview: Multi-Client Chat Server and Client using Boost.Asio
-This project demonstrates a multi-client chat application where multiple clients can connect to a central server, send and receive messages asynchronously, and broadcast messages to all connected clients. The project is built using Boost.Asio, which provides a powerful and efficient way to handle asynchronous I/O operations in C++. This is an excellent example of using asynchronous programming and multithreading to build a real-time communication system.
+# ChatRoom — Modern C++23 Async Chat Platform & Multi-Window Server Monitor
 
-Components
-The system consists of two major components: the server and the client.
+[![ChatRoom CI](https://github.com/ashotpetrossian/ChatRoom/actions/workflows/ci.yml/badge.svg)](https://github.com/ashotpetrossian/ChatRoom/actions/workflows/ci.yml)
 
-## 1. Server (Server.cpp & Server.h)
-The server is responsible for accepting incoming client connections and handling the communication between clients. The server can handle multiple client sessions at the same time and broadcasts messages sent by any client to all other connected clients.
+A modern **C++23 asynchronous multi-room chat platform** built with **Standalone Asio**, **SQLite3 WAL persistence**, and **native multi-window Dear ImGui + GLFW desktop applications** (plus lightweight terminal CLI binaries).
 
-### Key Classes:
-#### Session:
+- **Zero external installs:** CMake `FetchContent` automatically fetches header-only Standalone Asio, SQLite3 amalgamation, GLFW, Dear ImGui, and GoogleTest.
+- **Interactive Server Control Center (`chat_server_gui`):** Live connected clients table (`ID`, `Username`, `IP`, `:Port`, `Room`, `Sent/Recv`, `Ping RTT`), Wireshark-style **Packet & Port Inspector** with one-click port filtering, SQLite3 room history preview, live throughput sparkline, **Kick / Mute / Warn / IP Ban**, **`+ New Client Window`** / **`+ Open Alice & Bob (2 Sockets)`**, **`Run 3 Demo Bots`**, and built-in **Wi-Fi Phone Browser (`HTTP + RFC 6455 WebSocket`)** support.
+- **Multi-Window Chat Client (`chat_client_gui`):** Open as many independent client windows as you like — supports multi-room chat (`#general`, `#random`, custom `#rooms`), private **Direct Messages (`@user`)**, live typing indicators, persisted SQLite history replay across restarts, optional sender `IP:Port` badges, and slash commands (`/join`, `/dm`, `/nick`, `/clear`, `/quit`).
 
-* Each Session represents a single client connected to the server.
-* Handles reading messages from the client asynchronously using boost::asio::async_read_until to allow the server to perform other tasks while waiting for client input.
-* Once a message is received, the server will broadcast it to all other connected clients.
-* If the client disconnects or an error occurs, the session is cleaned up, and the client is removed from the list of active sessions.
+---
 
-#### Server:
+## Architecture
 
-* The Server is responsible for accepting new client connections and managing the active sessions.
-* The server maintains a list of all active client sessions and uses the boost::asio::ip::tcp::acceptor to listen for new incoming connections.
-* For each new client connection, a Session object is created, and the server starts handling that client in a separate thread.
-* It also broadcasts messages from one client to all other clients connected to the server.
+```text
+ChatRoom/
+├── CMakeLists.txt                   # C++23, Standalone Asio, SQLite3, GLFW/ImGui, GoogleTest
+├── include/chat/
+│   ├── types.hpp                    # FrameType, ClientInfo, PacketEvent, ServerSnapshot, ClientEvent
+│   ├── protocol.hpp                 # Big-endian length-prefixed binary codec & streaming FrameParser
+│   ├── websocket.hpp                # RFC 6455 WebSocket handshake/parser & embedded mobile HTML5 UI
+│   ├── sqlite_store.hpp             # Thread-safe SQLite3 WAL store (rooms, messages, DMs, IP bans)
+│   ├── server.hpp                   # Async ChatServer (Asio event loop, HTTP+WS, telemetry, moderation)
+│   └── client.hpp                   # Async ChatClient (queued writes, auto-pong, event queue)
+├── src/
+│   ├── core/                        # protocol.cpp, websocket.cpp, sqlite_store.cpp, server.cpp, client.cpp
+│   ├── cli/                         # chat_server & chat_client headless terminal binaries
+│   └── gui/
+│       ├── common/                  # HiDPI GLFW + Dear ImGui shell (UI + Mono fonts) & launcher
+│       ├── server_app/              # chat_server_gui (Server Control Center)
+│       └── client_app/              # chat_client_gui (Multi-Window Chat Client)
+├── tests/                           # 5 GoogleTest suites (protocol, WebSocket, SQLite WAL, integration, stress)
+└── scripts/
+    └── e2e_simulate.py              # Binary-protocol E2E verifier & live multi-bot traffic generator
+```
 
-#### Key Features:
-* Multi-Client Support: The server is capable of handling multiple client connections concurrently.
-* Broadcasting: Messages sent by a client are broadcasted to all other clients.
-* Asynchronous Communication: Both reading from clients and writing to them are done asynchronously, allowing the server to process multiple tasks concurrently without blocking.
-* Client Disconnect Handling: When a client disconnects, the server cleans up resources, updates the list of connected clients, and notifies other clients.
+### Binary Wire Protocol
 
+Every TCP frame uses strict big-endian length-prefixed framing (immune to TCP fragmentation, packet coalescing, embedded NUL bytes, and oversized payload DoS):
 
-## 2. Client (Client.cpp & Client.h)
-* The client connects to the server, sends messages, and receives messages. The client continuously listens for user input, sends it to the server, and prints any messages received from the server.
+```text
+[uint32_be body_len (1..65536)] [uint8 FrameType] [uint16_be field_count] ([uint32_be len][UTF-8 bytes])*
+```
 
-### Key Classes:
+Supported frame types: `HELLO`, `WELCOME`, `JOIN_ROOM`, `LEAVE_ROOM`, `CHAT_MSG`, `DIRECT_MSG`, `TYPING`, `USER_LIST`, `ROOM_LIST`, `NICK_CHANGE`, `SERVER_NOTICE`, `HISTORY_BATCH`, `KICKED`, `ERROR`, `PING`, `PONG`.
 
-#### Client:
-* Handles the connection to the server via the boost::asio::ip::tcp::socket.
-* Establishes an asynchronous connection to the server using boost::asio::connect.
-* Sends messages to the server using boost::asio::async_write.
-* Reads messages from the server asynchronously using boost::asio::async_read_until.
-* The runWriteLoop function continuously listens for user input and sends it to the server until the user types "exit".
-* The client also listens for incoming messages from the server and prints them to the console.
+---
 
-#### Key Features:
-* Asynchronous Communication: The client uses asynchronous reads and writes, meaning it can send and receive messages without blocking.
-* User Input Loop: The client continuously waits for user input and sends it to the server.
-* Graceful Disconnect: The client has the ability to gracefully disconnect from the server when the user types "exit".
+## Quick Start (Build & Run)
 
+### 1. Clone & Build
 
-### How It Works:
-#### Server Initialization:
-* The server starts by binding to a specific port and begins accepting incoming client connections.
-* For each new client, a new Session is created and added to the list of active sessions.
-* The server listens for incoming messages from clients, and when a message is received, it broadcasts that message to all other connected clients.
+```powershell
+git clone https://github.com/ashotpetrossian/ChatRoom.git
+cd ChatRoom
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+```
 
-#### Client Initialization:
-* Each client connects to the server by specifying the server's IP address and port number.
-* Once connected, the client starts listening for messages from the server and waits for user input to send messages to the server.
+> **Headless / CLI-only build (no OpenGL/X11 needed):**
+> `cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=OFF`
+>
+> **Linux GUI dependencies (`BUILD_GUI=ON`):**
+> `sudo apt-get install -y libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev`
 
-#### Communication:
-* Clients can send messages to the server, which are then broadcasted to all other clients.
-* Messages are sent asynchronously using async_write, and the server reads the messages asynchronously using async_read_until.
-* The client receives messages from the server asynchronously and displays them on the console.
+### 2. Launch the Interactive Multi-Window Desktop Apps (PC + Phone on Wi-Fi)
 
-#### Concurrency:
-* The server can handle multiple clients concurrently by creating a new Session for each client and using asynchronous I/O operations.
-* Each client can read from and write to the server asynchronously, enabling non-blocking operations.
-* The server uses multiple threads to handle client connections, and each session operates in its own thread.
+```powershell
+# Launch the Server Control Center (listens on 0.0.0.0:25000 TCP + :8080 Phone/Web + chatroom.db):
+Start-Process .\build\chat_server_gui.exe
+```
 
-#### Disconnect and Cleanup:
-* When a client disconnects, the session object is cleaned up, and the client is removed from the active sessions.
-* The server notifies all other clients that a user has disconnected.
+Inside the **Server Control Center** window:
+- **PC Desktop Clients:** Click **`+ Open Alice & Bob (2 Sockets)`** or enter any name and click **`+ New Client Window`**.
+- **Phone / Mobile Browser on Wi-Fi:** Open the **`Phone Browser: http://<your-wifi-ip>:8080`** URL shown at the top of the Server window in Safari/Chrome on your phone — your phone's real Wi-Fi IP & port will appear live in the Server table and chat directly with PC desktop windows! *(Click **Allow** if Windows Firewall prompts for private Wi-Fi access.)*
+- **Instant Live Demo:** Click **`Run 3 Demo Bots`** to watch 3 bots connect on separate TCP ports and send room messages & DMs automatically.
+- **Port Filtering:** Click any cyan **`:Port`** in the Active Client Sockets table to filter the Packet Inspector down to that exact client.
 
+### 3. Optional: Send Live Simulated Traffic From PowerShell
 
-### Features and Extensions:
-* Private Messaging: The server could be extended to support private messaging between clients, where a message can be sent only to a specific client rather than broadcasting to all clients.
-* User Authentication: A feature could be added where clients need to log in with a username and password before they can send messages.
-* Message History: The server could store past messages and allow clients to request a message history.
-* Error Handling: Better error handling and reconnection logic could be added to deal with network failures or disconnections.
-* GUI Client: The current implementation is a console-based client, but it could be extended to include a GUI for better user interaction.
+While `chat_server_gui.exe` is still open and **ONLINE** on port `25000`:
 
-### Project Benefits:
-* Real-Time Communication: This project demonstrates real-time communication between clients using asynchronous networking.
-* Multithreading: By using threads for handling multiple clients and asynchronous I/O, the server can scale efficiently to support many simultaneous connections.
-* Learning Asynchronous Programming: By using Boost.Asio's asynchronous operations, developers can learn how to handle I/O operations without blocking the main thread, which is a crucial skill for real-time applications.
+```powershell
+python scripts\e2e_simulate.py --live --port 25000
+```
 
+### 4. Headless Terminal CLI Mode
+
+```powershell
+# Terminal 1 — Server (supports /clients, /rooms, /say, /kick, /mute, /ban, /quit; add --web-port 8080 for mobile browsers):
+.\build\chat_server.exe --host 127.0.0.1 --port 25000 --web-port 8080 --db chatroom.db
+
+# Terminal 2 — Client (supports /join #room, /dm user msg, /nick name, /who, /rooms, /quit):
+.\build\chat_client.exe --host 127.0.0.1 --port 25000 --name Alice --room #general
+```
+
+---
+
+## Testing & Verification
+
+```powershell
+# Run all 5 C++23 GoogleTest suites (protocol, WebSocket, SQLite WAL, integration, 16-client stress):
+ctest --test-dir build -C Release --output-on-failure
+
+# Run the automated Python wire-protocol & server-restart persistence E2E verifier:
+python scripts\e2e_simulate.py
+```

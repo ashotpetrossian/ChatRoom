@@ -1,0 +1,27 @@
+# Build artifacts
+build/
+out/
+cmake-build-*/
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+*.ilk
+
+# SQLite runtime databases & WAL files
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# GUI / IDE / Python cache
+imgui.ini
+.vscode/
+.vs/
+.idea/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
